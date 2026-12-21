@@ -1,19 +1,45 @@
-# Aspen Grade & Schedule Viewer
+# Aspen Grade & Schedule Viewer (unofficial)
 
-One HTML file (`index.html`). No install, no extension, no server, so it works on a school Chromebook.
+Log in on your own site and see grades and schedule. Built for Lexington (`ma-lexington.myfollett.com`).
 
-## Use it
+## Run
 
-1. Open `index.html` (or the GitHub Pages link, if enabled) in Chrome.
-2. In another tab, log in to Aspen normally.
-3. Open **Academics > Classes** (grades) or **My Info > Schedule**.
-4. Press Ctrl+A, then Ctrl+C.
-5. Back in the viewer, pick **Grades** or **Schedule**, click the box, press Ctrl+V.
+Needs Node 20+ on a host that runs server code (VPS, Render, Railway, etc). Static hosting such as GitHub Pages will not work.
 
-Your pasted tables are saved in your browser only (localStorage). Nothing is uploaded and no password is needed.
+```
+npm install
+npm start
+```
 
-## Why paste?
+Put it behind HTTPS on your domain. Never serve the login over plain HTTP.
 
-Aspen blocks other websites from logging in for you (CORS), and a plain HTML file can't get around that without a bookmarklet, extension, or server. Pasting the page you already have open is the one way that works with none of those.
+Settings (environment variables): `PORT`, `SECURE_COOKIE=1` (if your proxy does not send `X-Forwarded-Proto`), `ASPEN_DEPLOYMENT` (another district that uses the same new login page).
 
-Pages used (from [FollettAspen-GradeViewer](https://github.com/NicholasDawson/FollettAspen-GradeViewer) and [aspine](https://github.com/Sampriv/aspine)): `portalClassList.do` for classes/grades and `studentScheduleMatrix.do` / `studentScheduleContextList.do` for the schedule.
+## Your site's API
+
+| Route | What it does |
+| --- | --- |
+| `POST /api/login` | JSON `{username, password}`, sets a session cookie |
+| `GET /api/grades` | `{columns, rows}` |
+| `GET /api/schedule` | `{matrix, list}` |
+| `POST /api/logout` | ends the session |
+
+## Aspen links it uses
+
+All on `https://ma-lexington.myfollett.com`:
+
+| Path | Purpose |
+| --- | --- |
+| `/app/rest/i18n/locales` | start a session |
+| `/app/rest/auth` | log in |
+| `/app/rest/aspen/sso?deploymentId=ma-lexington` | hand off into Aspen |
+| `/aspen/home.do` | confirm the login |
+| `/aspen/rest/users/students` | student id |
+| `/aspen/rest/lists/academics.classes.list` | grades (JSON) |
+| `/aspen/portalClassList.do?navkey=academics.classes.list` | grades fallback |
+| `/aspen/studentScheduleContextList.do?navkey=myInfo.sch.list` | schedule list |
+| `/aspen/studentScheduleMatrix.do?navkey=myInfo.sch.matrix` | schedule grid |
+
+Passwords are never saved or logged. Sessions live in memory for 20 minutes.
+
+Endpoints learned from [zoron](https://github.com/halp1/zoron), [aspine](https://github.com/Sampriv/aspine) and [FollettAspen-GradeViewer](https://github.com/NicholasDawson/FollettAspen-GradeViewer).
