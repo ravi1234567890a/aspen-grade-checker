@@ -1,26 +1,19 @@
-# Aspen Grade Viewer
+# Aspen Grade & Schedule Viewer
 
-A simple browser page that shows your grades and class schedule from Aspen (default: Lexington, `ma-lexington.myfollett.com`).
+One HTML file (`index.html`). No install, no extension, no server, so it works on a school Chromebook.
 
-## Run it
+## Use it
 
-You need Node 18 or newer. There is nothing to install.
+1. Open `index.html` (or the GitHub Pages link, if enabled) in Chrome.
+2. In another tab, log in to Aspen normally.
+3. Open **Academics > Classes** (grades) or **My Info > Schedule**.
+4. Press Ctrl+A, then Ctrl+C.
+5. Back in the viewer, pick **Grades** or **Schedule**, click the box, press Ctrl+V.
 
-```
-node server.js
-```
+Your pasted tables are saved in your browser only (localStorage). Nothing is uploaded and no password is needed.
 
-Open http://localhost:3000, enter your Aspen login and click Load.
+## Why paste?
 
-## Why a server?
+Aspen blocks other websites from logging in for you (CORS), and a plain HTML file can't get around that without a bookmarklet, extension, or server. Pasting the page you already have open is the one way that works with none of those.
 
-Browsers block pages from logging in to another site (CORS), so `server.js` does the login on your computer and hands the page the tables. Your password is only sent to your school's Aspen site and is never saved.
-
-## Other districts
-
-Change the host box to your district's address, for example `ct-portland.myfollett.com`.
-
-## Notes
-
-- The Grades tab reads Aspen's class list page, and the Schedule tab reads the student schedule page. Both are shown as the tables Aspen returns.
-- Idea based on [FollettAspen-GradeViewer](https://github.com/NicholasDawson/FollettAspen-GradeViewer).
+Pages used (from [FollettAspen-GradeViewer](https://github.com/NicholasDawson/FollettAspen-GradeViewer) and [aspine](https://github.com/Sampriv/aspine)): `portalClassList.do` for classes/grades and `studentScheduleMatrix.do` / `studentScheduleContextList.do` for the schedule.
