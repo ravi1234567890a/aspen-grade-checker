@@ -11,6 +11,7 @@ const API = {
   auth: `${BASE}/app/rest/auth`,
   sso: `${BASE}/app/rest/aspen/sso?deploymentId=${DEPLOYMENT}`,
   home: `${BASE}/aspen/home.do`,
+  rest: `${BASE}/aspen/rest`,
   students: `${BASE}/aspen/rest/users/students`,
   classesJson: `${BASE}/aspen/rest/lists/academics.classes.list`,
   classesPage: `${BASE}/aspen/portalClassList.do?navkey=academics.classes.list`,
@@ -92,6 +93,7 @@ class AspenSession {
       const list = await this.json(`${API.classesJson}?${query}&fieldSetOid=fsnX2ClsMbl+++&filter=%23%23%23all`);
       if (!list.length) throw new Error('empty');
       return {
+        ids: list.map((c) => c.oid),
         columns: ['Class', 'Teacher', 'Term', 'Grade'],
         rows: list.map((c) => [
           c.relSscMstOid_mstDescription || '',
@@ -104,6 +106,43 @@ class AspenSession {
       const page = await this.request(API.classesPage);
       return parseGrid(page.text);
     }
+  }
+
+  // Category weights, scores so far and upcoming work for one class (current quarter)
+  async classDetail(id) {
+    const [{ studentOid }] = await this.json(API.students);
+    const { currentTermIndex } = await this.json(`${API.rest}/studentSchedule/${id}/gradeTerms`);
+    const q = currentTermIndex + 1;
+    const query = new URLSearchParams({
+      count: '25', offset: '1', sort: 'default', unique: 'true', filter: '###all',
+      selectedStudent: studentOid, customParams: 'selectedYear|current;selectedTerm|current',
+    });
+    const terms = await this.json(`${API.classesJson}/studentGradeTerms?${query}&fieldSetOid=fsnX2ClsMbl+++`);
+    const term = terms.find((t) => t.gradeTermId === `Q${q}`);
+    if (!term) throw new Error('No current quarter found');
+
+    const { averageSummary } = await this.json(`${API.rest}/studentSchedule/${id}/academics`);
+    const list = (kind) => this.json(`${API.rest}/studentSchedule/${id}/categoryDetails/${kind}?gradeTermOid=${term.oid}`);
+    const [past, upcoming] = await Promise.all([list('pastDue'), list('upcoming')]);
+
+    const categories = averageSummary
+      .filter((c) => c.category !== 'Gradebook average')
+      .map((c) => ({ oid: c.categoryOid, name: c.category, weight: parseFloat(c[`percentageQ${q}`]) || 0, earned: 0, possible: 0 }));
+    for (const a of [...past, ...upcoming]) {
+      const cat = categories.find((c) => c.oid === a.categoryOid);
+      const { score, pointMax } = a.scoreElements?.[0] || {};
+      const s = parseFloat(score), max = parseFloat(pointMax);
+      if (cat && Number.isFinite(s) && max > 0) { cat.earned += s; cat.possible += max; }
+    }
+    return {
+      categories: categories.map(({ oid, ...c }) => c),
+      upcoming: upcoming.map((a) => ({
+        name: a.name,
+        category: categories.find((c) => c.oid === a.categoryOid)?.name || '',
+        due: a.dueDate ? new Date(a.dueDate).toISOString().slice(0, 10) : '',
+        points: a.scoreElements?.[0]?.pointMax ?? '',
+      })),
+    };
   }
 
   async schedule() {

@@ -9,7 +9,7 @@ const TTL = 20 * 60 * 1000;
 const sessions = new Map(); // id -> { aspen, expires }; memory only
 const fails = new Map();    // username -> { count, until }
 
-const page = () => fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+const file = (name) => fs.readFileSync(path.join(__dirname, 'public', name));
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
@@ -41,7 +41,12 @@ async function handle(req, res) {
       'x-frame-options': 'DENY',
       'referrer-policy': 'no-referrer',
     });
-    return res.end(page());
+    return res.end(file('index.html'));
+  }
+
+  if (route === 'GET /calc.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+    return res.end(file('calc.js'));
   }
 
   if (route === 'POST /api/login') {
@@ -78,6 +83,14 @@ async function handle(req, res) {
     const s = sessions.get(sid(req));
     if (!s || s.expires < Date.now()) return send(res, 401, { error: 'Please log in again' });
     return send(res, 200, route.endsWith('grades') ? await s.aspen.grades() : await s.aspen.schedule());
+  }
+
+  if (route === 'GET /api/class') {
+    const s = sessions.get(sid(req));
+    if (!s || s.expires < Date.now()) return send(res, 401, { error: 'Please log in again' });
+    const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
+    if (!/^[A-Za-z0-9]+$/.test(id)) return send(res, 400, { error: 'Bad class id' });
+    return send(res, 200, await s.aspen.classDetail(id));
   }
 
   send(res, 404, { error: 'Not found' });

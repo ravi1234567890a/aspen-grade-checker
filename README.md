@@ -22,6 +22,7 @@ Settings (environment variables): `PORT`, `SECURE_COOKIE=1` (if your proxy does 
 | `POST /api/login` | JSON `{username, password}`, sets a session cookie |
 | `GET /api/grades` | `{columns, rows}` |
 | `GET /api/schedule` | `{matrix, list}` |
+| `GET /api/class?id=` | category weights, scores and upcoming work |
 | `POST /api/logout` | ends the session |
 
 ## Aspen links it uses
@@ -39,6 +40,8 @@ All on `https://ma-lexington.myfollett.com`:
 | `/aspen/portalClassList.do?navkey=academics.classes.list` | grades fallback |
 | `/aspen/studentScheduleContextList.do?navkey=myInfo.sch.list` | schedule list |
 | `/aspen/studentScheduleMatrix.do?navkey=myInfo.sch.matrix` | schedule grid |
+
+The **What do I need?** tab works out the score needed on your next tests to keep an average. It also uses `/aspen/rest/studentSchedule/{class}/gradeTerms`, `/academics` and `/categoryDetails/pastDue|upcoming`.
 
 Passwords are never saved or logged. Sessions live in memory for 20 minutes.
 

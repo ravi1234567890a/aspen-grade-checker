@@ -16,6 +16,9 @@
   th { background: #f0f2f5; }
   #msg { color: #c53030; margin-top: 8px; }
   small { color: #667; display: block; margin-top: 8px; }
+  input[type=number] { width: 90px; }
+  select { padding: 8px; }
+  #result { font-size: 17px; margin: 10px 0; }
 </style>
 </head>
 <body>
@@ -31,12 +34,32 @@
     <div class="card">
       <button data-t="grades">Grades</button>
       <button data-t="schedule">Schedule</button>
+      <button data-t="need">What do I need?</button>
       <button id="logout">Log out</button>
     </div>
     <div class="card" id="out"></div>
+    <div class="card" id="need" hidden>
+      <label>Class <select id="cls"></select></label>
+      <div id="note"></div>
+      <table>
+        <thead><tr><th>Category</th><th>Weight %</th><th>Points earned</th><th>Points possible</th></tr></thead>
+        <tbody id="cats"></tbody>
+      </table>
+      <button id="add">Add category</button>
+      <p>
+        Next tests are in <select id="kind"></select>
+        &nbsp; How many <input id="count" type="number" value="1" min="1">
+        &nbsp; Points each <input id="points" type="number" value="100" min="1">
+        &nbsp; Keep an average of <input id="target" type="number" value="90" step="0.5">
+      </p>
+      <div id="result"></div>
+      <div id="upcoming"></div>
+      <small>Estimate only. Teachers may round, drop scores or grade differently. If there are no weights, total points are used.</small>
+    </div>
   </div>
   <div id="msg" role="alert"></div>
 </main>
+<script src="/calc.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -55,14 +78,89 @@ function showLogin() { $('login').hidden = false; $('app').hidden = true; }
 
 async function show(tab) {
   document.querySelectorAll('[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
-  $('out').textContent = 'Loading...';
   $('msg').textContent = '';
+  $('out').hidden = tab === 'need';
+  $('need').hidden = tab !== 'need';
+  if (tab === 'need') return openNeed();
+  $('out').textContent = 'Loading...';
   try {
     const d = await api('/api/' + tab);
     const html = tab === 'grades' ? table(d.rows, d.columns) : table(d.matrix) + table(d.list.rows, d.list.columns);
     $('out').innerHTML = html || 'Aspen returned nothing for this page.';
   } catch (e) { $('out').textContent = ''; $('msg').textContent = e.message; }
 }
+
+// ---- "What do I need?" ----
+let classes = null;
+
+async function openNeed() {
+  if (classes) return;
+  try {
+    const d = await api('/api/grades');
+    const name = d.columns.findIndex((c) => /class|description|course/i.test(c));
+    classes = d.rows.map((r, i) => ({ name: r[Math.max(name, 0)], id: d.ids?.[i] }));
+  } catch (e) { classes = []; $('msg').textContent = e.message; }
+  if (!classes.length) classes = [{ name: 'My class' }];
+  $('cls').innerHTML = classes.map((c, i) => `<option value="${i}">${esc(c.name)}</option>`).join('');
+  loadClass();
+}
+
+async function loadClass() {
+  const c = classes[$('cls').value];
+  let d = null;
+  $('note').textContent = 'Loading scores...';
+  try { if (c.id) d = await api('/api/class?id=' + encodeURIComponent(c.id)); } catch (e) {}
+  if (c !== classes?.[$('cls').value]) return; // switched class while loading
+  const found = d && d.categories.length;
+  $('note').textContent = found ? 'Filled in from Aspen. Check it and edit if needed.' : 'Could not read the scores. Type them in below.';
+  $('cats').innerHTML = '';
+  (found ? d.categories : [{ name: 'Tests', weight: 50 }, { name: 'Everything else', weight: 50 }]).forEach(addCat);
+  const test = [...$('kind').options].findIndex((o) => /test|assess|exam/i.test(o.text));
+  if (test >= 0) $('kind').selectedIndex = test;
+  $('upcoming').innerHTML = d?.upcoming.length
+    ? '<h3>Coming up</h3>' + table(d.upcoming.map((u) => [u.name, u.category, u.due, u.points]), ['Name', 'Category', 'Due', 'Points']) : '';
+  const now = average(readCats());
+  $('target').value = now === null ? 90 : Math.floor(now * 10) / 10;
+  calc();
+}
+
+function addCat(c = {}) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><input class="n" value="${esc(c.name ?? 'Category')}"></td>` +
+    ['weight', 'earned', 'possible'].map((k) => `<td><input class="${k}" type="number" min="0" step="any" value="${c[k] ?? 0}"></td>`).join('');
+  $('cats').appendChild(tr);
+  syncKinds();
+}
+
+function syncKinds() {
+  const i = Math.max($('kind').selectedIndex, 0);
+  $('kind').innerHTML = [...document.querySelectorAll('.n')].map((x) => `<option>${esc(x.value)}</option>`).join('');
+  $('kind').selectedIndex = i;
+}
+
+function readCats() {
+  return [...$('cats').children].map((tr) => Object.fromEntries(
+    ['weight', 'earned', 'possible'].map((k) => [k, +tr.querySelector('.' + k).value || 0])));
+}
+
+function calc() {
+  const cats = readCats(), k = $('kind').selectedIndex;
+  const count = +$('count').value, points = +$('points').value, now = average(cats);
+  const say = (target) => {
+    const x = needed(cats, k, count, points, target);
+    if (x === null) return 'give that category a weight';
+    if (x <= 0) return 'any score (even 0%)';
+    return `${x.toFixed(1)}%${x > 100 ? ' (needs extra credit)' : ''}`;
+  };
+  const target = +$('target').value;
+  $('result').innerHTML = `Current average: <b>${now === null ? 'none yet' : now.toFixed(1) + '%'}</b><br>` +
+    `To finish at ${esc(target)}%, you need <b>${say(target)}</b> on ${count > 1 ? 'each of the next ' + esc(count) + ' tests' : 'the next test'}.` +
+    table([93, 90, 87, 83, 80, 77, 73, 70].map((t) => [t + '%', say(t)]), ['To finish at', 'You need']);
+}
+
+$('cls').onchange = loadClass;
+$('add').onclick = () => { addCat(); calc(); };
+$('need').addEventListener('input', (e) => { if (e.target.id !== 'cls') { if (e.target.className === 'n') syncKinds(); calc(); } });
 
 $('login').onsubmit = async (e) => {
   e.preventDefault();
@@ -81,7 +179,7 @@ $('login').onsubmit = async (e) => {
 };
 
 document.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => show(b.dataset.t));
-$('logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); $('out').textContent = ''; showLogin(); };
+$('logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); $('out').textContent = ''; classes = null; $('cats').innerHTML = ''; $('upcoming').innerHTML = ''; $('result').innerHTML = ''; showLogin(); };
 </script>
 </body>
 </html>
