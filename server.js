@@ -20,16 +20,25 @@ async function readJson(req) {
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > 4096) throw new Error('Request too large');
+    if (raw.length > 4096) return null;
   }
-  return JSON.parse(raw);
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+// the session, kept alive while it is being used
+function current(req) {
+  const s = sessions.get(sid(req));
+  if (!s || s.expires < Date.now()) return null;
+  s.expires = Date.now() + TTL;
+  return s;
 }
 
 const sid = (req) => /(?:^|;\s*)sid=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
 
+// no Max-Age = ends when the browser closes; the server times out idle sessions itself
 function cookie(req, value, maxAge) {
   const secure = req.headers['x-forwarded-proto'] === 'https' || process.env.SECURE_COOKIE === '1';
-  return `sid=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  return `sid=${value}; HttpOnly; SameSite=Strict; Path=/${maxAge === undefined ? '' : `; Max-Age=${maxAge}`}${secure ? '; Secure' : ''}`;
 }
 
 async function handle(req, res) {
@@ -44,6 +53,8 @@ async function handle(req, res) {
     return res.end(file('index.html'));
   }
 
+  if (route === 'GET /healthz') return send(res, 200, { ok: true });
+
   if (route === 'GET /calc.js') {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
     return res.end(file('calc.js'));
@@ -51,7 +62,7 @@ async function handle(req, res) {
 
   if (route === 'POST /api/login') {
     if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'JSON only' });
-    const { username, password } = await readJson(req);
+    const { username, password } = (await readJson(req)) || {};
     if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
       return send(res, 400, { error: 'Enter your username and password' });
     }
@@ -71,7 +82,7 @@ async function handle(req, res) {
     fails.delete(key);
     const id = crypto.randomBytes(24).toString('hex');
     sessions.set(id, { aspen, expires: Date.now() + TTL });
-    return send(res, 200, { ok: true }, { 'set-cookie': cookie(req, id, TTL / 1000) });
+    return send(res, 200, { ok: true }, { 'set-cookie': cookie(req, id) });
   }
 
   if (route === 'POST /api/logout') {
@@ -80,14 +91,14 @@ async function handle(req, res) {
   }
 
   if (route === 'GET /api/grades' || route === 'GET /api/schedule') {
-    const s = sessions.get(sid(req));
-    if (!s || s.expires < Date.now()) return send(res, 401, { error: 'Please log in again' });
+    const s = current(req);
+    if (!s) return send(res, 401, { error: 'Please log in again' });
     return send(res, 200, route.endsWith('grades') ? await s.aspen.grades() : await s.aspen.schedule());
   }
 
   if (route === 'GET /api/class') {
-    const s = sessions.get(sid(req));
-    if (!s || s.expires < Date.now()) return send(res, 401, { error: 'Please log in again' });
+    const s = current(req);
+    if (!s) return send(res, 401, { error: 'Please log in again' });
     const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
     if (!/^[A-Za-z0-9]+$/.test(id)) return send(res, 400, { error: 'Bad class id' });
     return send(res, 200, await s.aspen.classDetail(id));

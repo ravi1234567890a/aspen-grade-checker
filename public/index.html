@@ -25,9 +25,10 @@
 <main>
   <h1>Grade &amp; Schedule Viewer</h1>
   <form class="card" id="login">
-    <input id="user" placeholder="Aspen username" autocomplete="username" required>
+    <input id="user" placeholder="Aspen login ID (starts with STU)" autocomplete="username" required>
     <input id="pass" type="password" placeholder="Aspen password" autocomplete="current-password" required>
     <button>Log in</button>
+    <small>Use your Aspen login ID, not your Google email.</small>
     <small>Unofficial, not run by Aspen or the school. Your password is passed to Aspen to sign in and is not saved.</small>
   </form>
   <div id="app" hidden>
@@ -52,6 +53,7 @@
         &nbsp; Points each <input id="points" type="number" value="100" min="1">
         &nbsp; Keep an average of <input id="target" type="number" value="90" step="0.5">
       </p>
+      <div id="from"></div>
       <div id="result"></div>
       <div id="upcoming"></div>
       <small>Estimate only. Teachers may round, drop scores or grade differently. If there are no weights, total points are used.</small>
@@ -92,6 +94,17 @@ async function show(tab) {
 
 // ---- "What do I need?" ----
 let classes = null;
+let upcoming = [];
+
+// Fill "how many" and "points each" from the Aspen work still to come in the chosen category
+function fillFromUpcoming() {
+  const kind = $('kind').value;
+  const items = upcoming.filter((u) => u.category === kind && +u.points > 0);
+  if (!items.length) { $('from').textContent = ''; return; }
+  $('count').value = items.length;
+  $('points').value = Math.round(items.reduce((s, u) => s + +u.points, 0) / items.length);
+  $('from').textContent = `Filled in from Aspen: ${items.length} upcoming in ${kind} (${items.map((u) => u.name).join(', ')}).`;
+}
 
 async function openNeed() {
   if (classes) return;
@@ -117,6 +130,8 @@ async function loadClass() {
   (found ? d.categories : [{ name: 'Tests', weight: 50 }, { name: 'Everything else', weight: 50 }]).forEach(addCat);
   const test = [...$('kind').options].findIndex((o) => /test|assess|exam/i.test(o.text));
   if (test >= 0) $('kind').selectedIndex = test;
+  upcoming = d?.upcoming || [];
+  fillFromUpcoming();
   $('upcoming').innerHTML = d?.upcoming.length
     ? '<h3>Coming up</h3>' + table(d.upcoming.map((u) => [u.name, u.category, u.due, u.points]), ['Name', 'Category', 'Due', 'Points']) : '';
   const now = average(readCats());
@@ -159,6 +174,7 @@ function calc() {
 }
 
 $('cls').onchange = loadClass;
+$('kind').addEventListener('change', () => { fillFromUpcoming(); calc(); });
 $('add').onclick = () => { addCat(); calc(); };
 $('need').addEventListener('input', (e) => { if (e.target.id !== 'cls') { if (e.target.className === 'n') syncKinds(); calc(); } });
 
@@ -179,7 +195,7 @@ $('login').onsubmit = async (e) => {
 };
 
 document.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => show(b.dataset.t));
-$('logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); $('out').textContent = ''; classes = null; $('cats').innerHTML = ''; $('upcoming').innerHTML = ''; $('result').innerHTML = ''; showLogin(); };
+$('logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); $('out').textContent = ''; classes = null; upcoming = []; $('from').textContent = ''; $('cats').innerHTML = ''; $('upcoming').innerHTML = ''; $('result').innerHTML = ''; showLogin(); };
 </script>
 </body>
 </html>
