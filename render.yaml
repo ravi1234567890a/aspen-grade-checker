@@ -1,0 +1,15 @@
+# Render Blueprint: a free web service with a free https://<name>.onrender.com address.
+# In Render: New > Blueprint, pick this repo. A custom domain can be added later.
+services:
+  - type: web
+    name: aspen-grade-checker
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: SECURE_COOKIE
+        value: "1"
